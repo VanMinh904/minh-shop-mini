@@ -7,7 +7,26 @@ export type Product = {
   category: string;
   sizes: number[];
   stock: number;
+  sizeStock?: Record<number, number>;
 };
+
+export function getProductSizeStockMap(product: Product): Record<number, number> {
+  if (product.sizeStock) {
+    return { ...product.sizeStock };
+  }
+
+  const map: Record<number, number> = {};
+  if (product.sizes.length === 0) return map;
+
+  const baseQty = Math.floor(product.stock / product.sizes.length);
+  const remainder = product.stock % product.sizes.length;
+
+  product.sizes.forEach((size, idx) => {
+    map[size] = baseQty + (idx < remainder ? 1 : 0);
+  });
+
+  return map;
+}
 
 export const products: Product[] = [
   {
@@ -18,7 +37,7 @@ export const products: Product[] = [
     image: "src/assets/Nike Air Force 1 '07 White.jpg",
     category: "Sneaker",
     sizes: [38, 39, 40, 41, 42],
-    stock: 5,
+    stock: 500,
   },
   {
     id: 2,
@@ -28,7 +47,7 @@ export const products: Product[] = [
     image: "src/assets/Adidas Ultraboost Light.avif",
     category: "Giày chạy bộ",
     sizes: [39, 40, 41, 42, 43],
-    stock: 0,
+    stock: 1000,
   },
   {
     id: 3,
@@ -38,7 +57,7 @@ export const products: Product[] = [
     image: "src/assets/Converse Chuck 70 High Black.png",
     category: "Sneaker",
     sizes: [36, 37, 38, 39, 40],
-    stock: 10,
+    stock: 0,
   },
   {
     id: 4,
@@ -48,7 +67,7 @@ export const products: Product[] = [
     image: "src/assets/Giày Tây Derby Da Bò Classic.jpg",
     category: "Giày tây",
     sizes: [39, 40, 41, 42],
-    stock: 10,
+    stock: 1000,
   },
   {
     id: 5,
@@ -58,7 +77,7 @@ export const products: Product[] = [
     image: "src/assets/Vans Old Skool Black White.webp",
     category: "Sneaker",
     sizes: [37, 38, 39, 40, 41],
-    stock: 10,
+    stock: 0,
   },
   {
     id: 6,
@@ -68,7 +87,7 @@ export const products: Product[] = [
     image: "src/assets/Asics Gel-Kayano 30.webp",
     category: "Giày chạy bộ",
     sizes: [40, 41, 42, 43],
-    stock: 10,
+    stock: 5,
   },
   {
     id: 7,
@@ -78,7 +97,7 @@ export const products: Product[] = [
     image: "src/assets/Giày Loafer Da Lộn Nâu.webp",
     category: "Giày tây",
     sizes: [39, 40, 41, 42],
-    stock: 10,
+    stock: 1000,
   },
   {
     id: 8,
@@ -88,7 +107,7 @@ export const products: Product[] = [
     image: "src/assets/Nike Pegasus 41.webp",
     category: "Giày chạy bộ",
     sizes: [39, 40, 41, 42, 43],
-    stock: 10,
+    stock: 1000,
   },
   {
     id: 9,
@@ -96,7 +115,7 @@ export const products: Product[] = [
     brand: "Nike",
     category: "Tất / Vớ",
     price: 250000,
-    stock: 20,
+    stock: 2000,
     sizes: [38, 39, 40, 41, 42],
     image: "src/assets/Tất Cổ Cao Nike Everyday Cushioned Crew.jpg",
   },
@@ -106,7 +125,7 @@ export const products: Product[] = [
     brand: "Adidas",
     category: "Tất / Vớ",
     price: 180000,
-    stock: 4,
+    stock: 1000,
     sizes: [38, 39, 40, 41, 42],
     image: "src/assets/Tất Cổ Ngắn Adidas Athletic No-Show.avif",
   },

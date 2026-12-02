@@ -1,9 +1,18 @@
 type Props = {
   cartCount: number;
-  onOpenCart: () => void;
+  onCartClick?: () => void;
+  onOpenCart?: () => void;
 };
 
-export default function Header({ cartCount, onOpenCart }: Props) {
+export default function Header({ cartCount, onCartClick, onOpenCart }: Props) {
+  const handleCartClick = () => {
+    if (onCartClick) {
+      onCartClick();
+    } else if (onOpenCart) {
+      onOpenCart();
+    }
+  };
+
   return (
     <header className="header">
       <div className="container header-inner">
@@ -17,8 +26,8 @@ export default function Header({ cartCount, onOpenCart }: Props) {
           <a href="#contact">Liên hệ</a>
         </nav>
 
-        <button type="button" className="cart-btn" onClick={onOpenCart}>
-          👟 Giỏ hàng ({cartCount})
+        <button type="button" className="cart-btn" onClick={handleCartClick}>
+          🛒 Giỏ hàng ({cartCount})
         </button>
       </div>
     </header>

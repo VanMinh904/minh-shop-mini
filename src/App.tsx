@@ -1,115 +1,173 @@
 import { useState } from "react";
 import Header from "./components/Header";
 import Banner from "./components/Banner";
+import SearchBar from "./components/SearchBar";
 import ProductList from "./components/ProductList";
+import ProductDetailModal from "./components/ProductDetailModal";
+import CartPanel from "./components/CartPanel";
 import Footer from "./components/Footer";
-import { products, type Product } from "./data/products";
+import {
+  getProductSizeStockMap,
+  products,
+  type Product,
+} from "./data/products";
 import {
   filterProducts,
   getCategories,
   type SortOrder,
 } from "./utils/product";
-import { formatPrice } from "./utils/format";
+import {
+  addToCart,
+  countItems,
+  removeFromCart,
+  updateQuantity,
+  type CartItem,
+} from "./utils/cart";
 import "./App.css";
 
 function App() {
-  const [selectedCategory, setSelectedCategory] = useState<string>("Tất cả");
+  const [selectedCategory, setSelectedCategory] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [maxPrice, setMaxPrice] = useState<number | "">("");
   const [sortOrder, setSortOrder] = useState<SortOrder | "">("");
+  const [inStockOnly, setInStockOnly] = useState<boolean>(false);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(
+    null
+  );
+  const [toastMessage, setToastMessage] = useState<string>("");
 
-  const categories = ["Tất cả", ...getCategories(products)];
+  // Tính tồn kho còn lại theo từng size (không làm đổi products gốc)
+  const availableProducts = products.map((p) => {
+    const baseSizeMap = getProductSizeStockMap(p);
+    const nextSizeStock: Record<number, number> = {};
+    let remainingTotal = 0;
 
-  const filteredProducts = filterProducts(products, {
-    category: selectedCategory === "Tất cả" ? undefined : selectedCategory,
-    keyword: searchTerm,
-    maxPrice: maxPrice === "" ? undefined : maxPrice,
-    sort: sortOrder === "" ? undefined : sortOrder,
+    p.sizes.forEach((sz) => {
+      const inCartForSize = cart
+        .filter((item) => item.product.id === p.id && item.size === sz)
+        .reduce((sum, item) => sum + item.quantity, 0);
+
+      const left = Math.max(0, (baseSizeMap[sz] ?? 0) - inCartForSize);
+      nextSizeStock[sz] = left;
+      remainingTotal += left;
+    });
+
+    return {
+      ...p,
+      stock: remainingTotal,
+      sizeStock: nextSizeStock,
+    };
   });
 
-  const lowStockProducts = products.filter(
+  const categories = getCategories(products);
+
+  const filteredProducts = filterProducts(availableProducts, {
+    category: selectedCategory || undefined,
+    keyword: searchTerm,
+    sort: sortOrder === "" ? undefined : sortOrder,
+  }).filter((p) => (inStockOnly ? p.stock > 0 : true));
+
+  const lowStockProducts = availableProducts.filter(
     (p) => p.stock >= 1 && p.stock <= 5
   );
 
-  const handleResetFilters = () => {
-    setSelectedCategory("Tất cả");
-    setSearchTerm("");
-    setMaxPrice("");
-    setSortOrder("");
+  const selectedProduct =
+    availableProducts.find((p) => p.id === selectedProductId) ?? null;
+
+  const availableStocks: Record<number, number> = {};
+  availableProducts.forEach((p) => {
+    availableStocks[p.id] = p.stock;
+  });
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? "" : prev));
+    }, 2200);
   };
 
-  const handleProductAction = (_product: Product, _size: number) => {
-    // Phần thêm giỏ hàng tương tác để dành cho Buổi 3
+  const handleAddToCart = (product: Product, size?: number) => {
+    const currentItem = availableProducts.find((p) => p.id === product.id);
+    if (!currentItem) return;
+
+    const sizeMap = getProductSizeStockMap(currentItem);
+    const chosenSize =
+      size && (sizeMap[size] ?? 0) > 0
+        ? size
+        : currentItem.sizes.find((s) => (sizeMap[s] ?? 0) > 0);
+
+    if (chosenSize === undefined || (sizeMap[chosenSize] ?? 0) <= 0) return;
+
+    setCart((prev) => addToCart(prev, product, chosenSize, 1));
+    showToast(`Đã thêm ${product.name} (Size ${chosenSize}) vào giỏ`);
   };
+
+  const handleUpdateQty = (productId: number, size: number, delta: number) => {
+    const currentItem = availableProducts.find((p) => p.id === productId);
+    if (!currentItem) return;
+
+    const sizeMap = getProductSizeStockMap(currentItem);
+    const leftForSize = sizeMap[size] ?? 0;
+
+    if (delta > 0 && leftForSize < delta) return;
+
+    setCart((prev) => {
+      const target = prev.find(
+        (item) => item.product.id === productId && item.size === size
+      );
+      if (!target) return prev;
+
+      return updateQuantity(prev, productId, size, target.quantity + delta);
+    });
+  };
+
+  const handleRemoveItem = (productId: number, size: number) => {
+    setCart((prev) => removeFromCart(prev, productId, size));
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+  };
+
+  const handleCheckout = () => {
+    alert("Đặt hàng thành công! Cảm ơn bạn đã mua sắm tại MinhShoeStore.");
+    setCart([]);
+    setIsCartOpen(false);
+  };
+
+  const totalCount = countItems(cart);
 
   return (
     <>
-      <Header cartCount={0} onOpenCart={() => {}} />
+      <Header
+        cartCount={totalCount}
+        onCartClick={() => setIsCartOpen((prev) => !prev)}
+        onOpenCart={() => setIsCartOpen(true)}
+      />
 
       <Banner />
 
       <main className="container" id="products">
-        <section className="filter-panel">
-          <div className="category-pills">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                className={`category-btn ${selectedCategory === cat ? "active" : ""}`}
-                onClick={() => setSelectedCategory(cat)}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          <div className="filter-controls">
-            <input
-              type="text"
-              className="filter-input"
-              placeholder="Tìm tên giày, hãng (Nike, Adidas...)"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-
-            <select
-              className="filter-select"
-              value={maxPrice}
-              onChange={(e) =>
-                setMaxPrice(e.target.value === "" ? "" : Number(e.target.value))
-              }
-            >
-              <option value="">Mọi mức giá</option>
-              <option value={1500000}>Dưới {formatPrice(1500000)}</option>
-              <option value={2500000}>Dưới {formatPrice(2500000)}</option>
-              <option value={4000000}>Dưới {formatPrice(4000000)}</option>
-            </select>
-
-            <select
-              className="filter-select"
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as SortOrder | "")}
-            >
-              <option value="">Sắp xếp mặc định</option>
-              <option value="asc">Giá: Thấp đến cao</option>
-              <option value="desc">Giá: Cao đến thấp</option>
-            </select>
-
-            <button
-              type="button"
-              className="btn reset-btn"
-              onClick={handleResetFilters}
-            >
-              Xóa lọc
-            </button>
-          </div>
-        </section>
+        <SearchBar
+          keyword={searchTerm}
+          category={selectedCategory}
+          sort={sortOrder}
+          inStockOnly={inStockOnly}
+          categories={categories}
+          onKeywordChange={setSearchTerm}
+          onCategoryChange={setSelectedCategory}
+          onSortChange={setSortOrder}
+          onInStockOnlyChange={setInStockOnly}
+        />
 
         <section>
           <ProductList
             title={`Danh sách giày (${filteredProducts.length})`}
             items={filteredProducts}
-            onAddToCart={handleProductAction}
+            onAdd={(product) => handleAddToCart(product)}
+            onAddToCart={handleAddToCart}
+            onViewDetail={(product) => setSelectedProductId(product.id)}
           />
         </section>
 
@@ -118,11 +176,32 @@ function App() {
             <ProductList
               title={`Sản phẩm sắp hết hàng (${lowStockProducts.length})`}
               items={lowStockProducts}
-              onAddToCart={handleProductAction}
+              onAdd={(product) => handleAddToCart(product)}
+              onAddToCart={handleAddToCart}
+              onViewDetail={(product) => setSelectedProductId(product.id)}
             />
           </section>
         )}
       </main>
+
+      <ProductDetailModal
+        product={selectedProduct}
+        onClose={() => setSelectedProductId(null)}
+        onAddToCart={handleAddToCart}
+      />
+
+      <CartPanel
+        isOpen={isCartOpen}
+        items={cart}
+        availableStocks={availableStocks}
+        onClose={() => setIsCartOpen(false)}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onClear={handleClearCart}
+        onCheckout={handleCheckout}
+      />
+
+      {toastMessage && <div className="toast-notice">{toastMessage}</div>}
 
       <Footer />
     </>
