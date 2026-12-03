@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { getProductSizeStockMap, type Product } from "../data/products";
 import { formatPrice } from "../utils/format";
+import { useCart } from "../hooks/useCart";
 
 type Props = {
   product: Product | null;
   onClose: () => void;
-  onAddToCart: (product: Product, size: number) => void;
+  onAddToCart?: (product: Product, size: number) => void;
 };
 
 export default function ProductDetailModal({
@@ -13,6 +14,7 @@ export default function ProductDetailModal({
   onClose,
   onAddToCart,
 }: Props) {
+  const { add } = useCart();
   const [selectedSize, setSelectedSize] = useState<number>(40);
 
   useEffect(() => {
@@ -30,6 +32,13 @@ export default function ProductDetailModal({
   const sizeMap = getProductSizeStockMap(product);
   const selectedStock = sizeMap[selectedSize] ?? 0;
   const isAllOut = product.stock <= 0;
+
+  const handleAdd = () => {
+    if (isAllOut || selectedStock <= 0) return;
+    add(product, 1, selectedSize);
+    onAddToCart?.(product, selectedSize);
+    onClose();
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -65,8 +74,8 @@ export default function ProductDetailModal({
             <p className="detail-price">{formatPrice(product.price)}</p>
 
             <p className="detail-desc">
-              Thiết kế chính hãng từ <strong>{product.brand}</strong>, chất liệu
-              bền bỉ, êm chân, phù hợp mang hằng ngày và vận động.
+              {product.description ||
+                `Thiết kế chính hãng từ ${product.brand}, chất liệu bền bỉ, êm chân, phù hợp mang hằng ngày và vận động.`}
             </p>
 
             <div className="detail-stock-box">
@@ -81,36 +90,35 @@ export default function ProductDetailModal({
               </span>
             </div>
 
-            <div className="size-selector">
-              <span className="size-label">Chọn size:</span>
-              <div className="size-list">
-                {product.sizes.map((size) => {
-                  const qty = sizeMap[size] ?? 0;
-                  return (
-                    <button
-                      key={size}
-                      type="button"
-                      className={`size-btn ${selectedSize === size ? "active" : ""}`}
-                      onClick={() => setSelectedSize(size)}
-                      disabled={qty <= 0}
-                      title={qty <= 0 ? `Size ${size} hết hàng` : `Còn ${qty}`}
-                    >
-                      {size}
-                    </button>
-                  );
-                })}
+            {product.sizes.length > 0 && (
+              <div className="size-selector">
+                <span className="size-label">Chọn size:</span>
+                <div className="size-list">
+                  {product.sizes.map((size) => {
+                    const qty = sizeMap[size] ?? 0;
+                    return (
+                      <button
+                        key={size}
+                        type="button"
+                        className={`size-btn ${selectedSize === size ? "active" : ""}`}
+                        onClick={() => setSelectedSize(size)}
+                        disabled={qty <= 0}
+                        title={qty <= 0 ? `Size ${size} hết hàng` : `Còn ${qty}`}
+                      >
+                        {size}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="detail-actions">
               <button
                 type="button"
                 className="btn detail-add-btn"
                 disabled={isAllOut || selectedStock <= 0}
-                onClick={() => {
-                  onAddToCart(product, selectedSize);
-                  onClose();
-                }}
+                onClick={handleAdd}
               >
                 {isAllOut
                   ? "Hết hàng"

@@ -1,30 +1,18 @@
-import { calcTotal, type CartItem } from "../utils/cart";
+import { Link } from "react-router";
+import { getProductSizeStockMap } from "../data/products";
 import { formatPrice } from "../utils/format";
+import { useCart } from "../hooks/useCart";
 
 type Props = {
   isOpen: boolean;
-  items: CartItem[];
-  availableStocks?: Record<number, number>;
   onClose: () => void;
-  onUpdateQty: (productId: number, size: number, delta: number) => void;
-  onRemoveItem: (productId: number, size: number) => void;
-  onClear?: () => void;
-  onCheckout: () => void;
+  onCheckout?: () => void;
 };
 
-export default function CartPanel({
-  isOpen,
-  items,
-  availableStocks,
-  onClose,
-  onUpdateQty,
-  onRemoveItem,
-  onClear,
-  onCheckout,
-}: Props) {
-  if (!isOpen) return null;
+export default function CartPanel({ isOpen, onClose, onCheckout }: Props) {
+  const { items, total, changeQuantity, remove, clear } = useCart();
 
-  const totalPrice = calcTotal(items);
+  if (!isOpen) return null;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -54,30 +42,49 @@ export default function CartPanel({
           <>
             <div className="cart-list">
               {items.map((item) => {
-                const sizeNum = Number(item.size);
-                const extraStock = availableStocks?.[item.product.id];
-                const canIncrement =
-                  extraStock !== undefined
-                    ? extraStock > 0 && item.quantity < item.product.stock
-                    : item.quantity < item.product.stock;
+                const sizeMap = getProductSizeStockMap(item.product);
+                const maxForSize =
+                  typeof item.size === "number"
+                    ? sizeMap[item.size] ?? item.product.stock
+                    : item.product.stock;
 
                 return (
                   <div
-                    key={`${item.product.id}-${item.size}`}
+                    key={`${item.product.id}-${String(item.size)}`}
                     className="cart-item"
                   >
-                    <img src={item.product.image} alt={item.product.name} />
+                    <Link
+                      to={`/products/${item.product.id}`}
+                      onClick={onClose}
+                    >
+                      <img src={item.product.image} alt={item.product.name} />
+                    </Link>
+
                     <div className="cart-info">
-                      <h4>{item.product.name}</h4>
+                      <Link
+                        to={`/products/${item.product.id}`}
+                        onClick={onClose}
+                      >
+                        <h4>{item.product.name}</h4>
+                      </Link>
                       <p className="cart-meta">
-                        Size: <strong>{item.size}</strong> ·{" "}
+                        {item.size !== "default" && (
+                          <>
+                            Size: <strong>{item.size}</strong> ·{" "}
+                          </>
+                        )}
                         {formatPrice(item.product.price)}
                       </p>
+
                       <div className="qty-controls">
                         <button
                           type="button"
                           onClick={() =>
-                            onUpdateQty(item.product.id, sizeNum, -1)
+                            changeQuantity(
+                              item.product.id,
+                              item.quantity - 1,
+                              item.size
+                            )
                           }
                         >
                           -
@@ -86,18 +93,20 @@ export default function CartPanel({
                         <button
                           type="button"
                           onClick={() =>
-                            onUpdateQty(item.product.id, sizeNum, 1)
+                            changeQuantity(
+                              item.product.id,
+                              item.quantity + 1,
+                              item.size
+                            )
                           }
-                          disabled={!canIncrement}
+                          disabled={item.quantity >= maxForSize}
                         >
                           +
                         </button>
                         <button
                           type="button"
                           className="remove-btn"
-                          onClick={() =>
-                            onRemoveItem(item.product.id, sizeNum)
-                          }
+                          onClick={() => remove(item.product.id, item.size)}
                         >
                           Xóa
                         </button>
@@ -111,25 +120,22 @@ export default function CartPanel({
             <div className="modal-footer">
               <div className="total-row">
                 <span>Tổng thanh toán:</span>
-                <strong>{formatPrice(totalPrice)}</strong>
+                <strong>{formatPrice(total)}</strong>
               </div>
               <div className="cart-actions">
-                {onClear && (
-                  <button
-                    type="button"
-                    className="btn clear-btn"
-                    onClick={onClear}
-                  >
-                    Xóa hết
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn checkout-btn"
-                  onClick={onCheckout}
-                >
-                  Đặt hàng ngay
+                <button type="button" className="btn clear-btn" onClick={clear}>
+                  Xóa hết
                 </button>
+                <Link
+                  to="/cart"
+                  className="btn checkout-btn"
+                  onClick={() => {
+                    onCheckout?.();
+                    onClose();
+                  }}
+                >
+                  Xem trang giỏ hàng
+                </Link>
               </div>
             </div>
           </>

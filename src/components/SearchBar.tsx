@@ -4,15 +4,33 @@ type Props = {
   keyword: string;
   category: string;
   sort: SortOrder | "";
-  inStockOnly?: boolean;
+  inStockOnly: boolean;
   categories: string[];
   onKeywordChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
   onSortChange: (value: SortOrder | "") => void;
-  onInStockOnlyChange?: (checked: boolean) => void;
+  onInStockOnlyChange: (value: boolean) => void;
+  onReset?: () => void;
 };
 
 export default function SearchBar(props: Props) {
+  const hasFilter =
+    Boolean(props.keyword.trim()) ||
+    Boolean(props.category) ||
+    Boolean(props.sort) ||
+    Boolean(props.inStockOnly);
+
+  const handleReset = () => {
+    if (props.onReset) {
+      props.onReset();
+      return;
+    }
+    props.onKeywordChange("");
+    props.onCategoryChange("");
+    props.onSortChange("");
+    props.onInStockOnlyChange(false);
+  };
+
   return (
     <div className="search-bar">
       <input
@@ -46,18 +64,26 @@ export default function SearchBar(props: Props) {
         <option value="desc">Giá giảm dần</option>
       </select>
 
-      {props.inStockOnly !== undefined && props.onInStockOnlyChange && (
-        <label
-          className={`stock-pill ${props.inStockOnly ? "is-checked" : ""}`}
+      <label
+        className={`stock-pill ${props.inStockOnly ? "is-checked" : ""}`}
+      >
+        <input
+          type="checkbox"
+          className="stock-checkbox"
+          checked={props.inStockOnly}
+          onChange={(e) => props.onInStockOnlyChange(e.target.checked)}
+        />
+        <span>Chỉ hiện sản phẩm còn hàng</span>
+      </label>
+
+      {hasFilter && (
+        <button
+          type="button"
+          className="btn reset-btn"
+          onClick={handleReset}
         >
-          <input
-            type="checkbox"
-            className="stock-checkbox"
-            checked={props.inStockOnly}
-            onChange={(e) => props.onInStockOnlyChange?.(e.target.checked)}
-          />
-          <span>Chỉ hiện sản phẩm còn hàng</span>
-        </label>
+          Xóa lọc
+        </button>
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+
 type Props = {
   title?: string;
   subtitle?: string;
@@ -10,7 +12,10 @@ export default function Banner({
   ctaText = "Mua Ngay",
 }: Props) {
   const handleShopNow = () => {
-    document.getElementById("products")?.scrollIntoView({ behavior: "smooth" });
+    const productSection = document.getElementById("products");
+    if (productSection) {
+      productSection.scrollIntoView({ behavior: "smooth" });
+    }
   };
 
   return (
@@ -21,10 +26,16 @@ export default function Banner({
         <h1>{title}</h1>
         <p>{subtitle}</p>
         <div className="banner-actions">
-          <button type="button" className="btn banner-btn" onClick={handleShopNow}>
+          <button
+            type="button"
+            className="btn banner-btn"
+            onClick={handleShopNow}
+          >
             {ctaText} →
           </button>
-          <span className="banner-note">✓ Cam kết chính hãng 100%</span>
+          <Link to="/about" className="banner-note">
+            ✓ Cam kết chính hãng 100%
+          </Link>
         </div>
       </div>
     </section>
