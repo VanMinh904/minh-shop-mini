@@ -46,6 +46,31 @@ export function resolveAssetUrl(raw?: string | null): string {
     .join("/");
 }
 
+function extractOrderId(payload: unknown): number | null {
+  if (!payload || typeof payload !== "object") return null;
+  const obj = payload as Record<string, unknown>;
+  const nestedOrder =
+    obj.order && typeof obj.order === "object"
+      ? (obj.order as Record<string, unknown>)
+      : null;
+  const nestedData =
+    obj.data && typeof obj.data === "object"
+      ? (obj.data as Record<string, unknown>)
+      : null;
+
+  const rawId =
+    nestedOrder?.id ??
+    obj.id ??
+    obj.orderId ??
+    nestedData?.id ??
+    (nestedData?.order && typeof nestedData.order === "object"
+      ? (nestedData.order as Record<string, unknown>).id
+      : undefined);
+
+  const num = Number(rawId);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
 export default function CartPage() {
   const { items, total, changeQuantity, remove, clear } = useCart();
   const { isAuthenticated, user } = useAuth();
@@ -121,20 +146,39 @@ export default function CartPage() {
       return;
     }
 
+    const normalizedItems = items
+      .map((i) => ({
+        productId: Number(i.productId),
+        quantity: Math.max(1, Math.floor(Number(i.quantity) || 1)),
+      }))
+      .filter((i) => Number.isInteger(i.productId) && i.productId > 0);
+
+    if (normalizedItems.length === 0) {
+      setServerError("Danh sách sản phẩm trong giỏ không hợp lệ.");
+      return;
+    }
+
     setSubmitting(true);
     setServerError("");
     try {
-      const order = await createOrder({
+      const response = await createOrder({
         customerName: form.customerName.trim(),
         phone: form.phone.trim(),
         address: form.address.trim(),
-        items: items.map((i) => ({
-          productId: Number(i.productId),
-          quantity: Number(i.quantity),
-        })),
+        items: normalizedItems,
       });
+
+      const orderId = extractOrderId(response);
       clear();
-      navigate(`/orders/${order.id}`, { replace: true });
+
+      if (orderId) {
+        navigate(`/orders/${orderId}`, {
+          replace: true,
+          state: { placed: true },
+        });
+      } else {
+        navigate("/orders", { replace: true });
+      }
     } catch (err) {
       setServerError(getErrorMessage(err));
     } finally {

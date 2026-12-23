@@ -1598,48 +1598,25 @@ textarea {
 }
 /* ---------- Footer ---------- */
 .footer {
-  margin-top: auto;
+  margin-top: 64px; /* tăng nếu muốn mép đen cách nội dung trang xa hơn */
   background: var(--navy-950);
   color: #94a3b8;
-  padding: 40px 0 24px;
+  padding: 44px 0 28px;
   font-size: 14px;
   line-height: 1.7;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
+
 .footer-grid {
   display: grid;
   grid-template-columns: 1.5fr 1fr 1fr 1fr;
   gap: 28px;
-  padding-bottom: 24px;
+  padding-bottom: 40px; /* đẩy đường viền ngang phía trên dòng bản quyền xuống */
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-.footer-col h4 {
-  color: #f8fafc;
-  font-size: 15px;
-  font-weight: 700;
-  margin-bottom: 12px;
-}
-.footer-desc {
-  margin-top: 10px;
-  max-width: 340px;
-}
-.footer-meta {
-  margin-top: 8px;
-  font-size: 13px;
-  color: #64748b;
-}
-.footer-links {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 
-.footer-links a:hover {
-  color: #38bdf8;
-}
 .footer-bottom {
-  padding-top: 18px;
+  padding-top: 22px;
   text-align: center;
   font-size: 13px;
   color: #64748b;
