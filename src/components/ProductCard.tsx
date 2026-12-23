@@ -19,24 +19,24 @@ export default function ProductCard({
 }: Props) {
   const { add } = useCart();
 
-  const sizeStockMap = getProductSizeStockMap(product);
+  const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+  const sizeStockMap = getProductSizeStockMap({ ...product, sizes });
   const firstAvailableSize =
-    product.sizes.find((s) => (sizeStockMap[s] ?? 0) > 0) ??
-    product.sizes[0] ??
-    40;
+    sizes.find((s) => (sizeStockMap[s] ?? 0) > 0) ?? sizes[0] ?? 40;
 
   const [selectedSize, setSelectedSize] = useState<number>(firstAvailableSize);
   const [addedText, setAddedText] = useState<string>("");
 
   useEffect(() => {
+    if (sizes.length === 0) return;
     const currentSizeStock = sizeStockMap[selectedSize] ?? 0;
     if (currentSizeStock <= 0) {
-      const nextAvailable = product.sizes.find((s) => (sizeStockMap[s] ?? 0) > 0);
+      const nextAvailable = sizes.find((s) => (sizeStockMap[s] ?? 0) > 0);
       if (nextAvailable !== undefined) {
         setSelectedSize(nextAvailable);
       }
     }
-  }, [product, selectedSize, sizeStockMap]);
+  }, [product, sizes, selectedSize, sizeStockMap]);
 
   useEffect(() => {
     if (!addedText) return;
@@ -44,22 +44,31 @@ export default function ProductCard({
     return () => window.clearTimeout(timer);
   }, [addedText]);
 
-  const totalAvailable = product.sizes.reduce(
+  const totalSizeStock = sizes.reduce(
     (sum, s) => sum + (sizeStockMap[s] ?? 0),
     0
   );
-  const isAllOutOfStock = totalAvailable === 0 || product.stock === 0;
-  const selectedSizeStock = sizeStockMap[selectedSize] ?? 0;
-  const isSelectedSizeOut = selectedSizeStock <= 0;
+  const hasSizeMap = sizes.length > 0 && totalSizeStock > 0;
+  const isAllOutOfStock =
+    Number(product.stock ?? 0) <= 0 || (sizes.length > 0 && !hasSizeMap);
+  const selectedSizeStock = hasSizeMap
+    ? sizeStockMap[selectedSize] ?? 0
+    : Number(product.stock ?? 0);
+  const isSelectedSizeOut = sizes.length > 0 && hasSizeMap && selectedSizeStock <= 0;
   const detailUrl = `/products/${product.id}`;
 
   const handleAddClick = () => {
     if (isAllOutOfStock || isSelectedSizeOut) return;
 
-    add(product, 1, selectedSize);
-    onAddToCart?.(product, selectedSize);
-    onAdd?.(product, selectedSize);
-    setAddedText(`Đã thêm size ${selectedSize}`);
+    const chosenSize = sizes.length > 0 ? selectedSize : undefined;
+    add(product, 1, chosenSize);
+    if (chosenSize !== undefined) {
+      onAddToCart?.(product, chosenSize);
+      onAdd?.(product, chosenSize);
+      setAddedText(`Đã thêm size ${chosenSize}`);
+    } else {
+      setAddedText("Đã thêm");
+    }
   };
 
   return (
@@ -70,24 +79,32 @@ export default function ProductCard({
         title="Bấm để xem chi tiết"
         onClick={() => onViewDetail?.(product)}
       >
-        <img src={product.image} alt={product.name} loading="lazy" />
+        <img
+          src={product.image || "https://placehold.co/400x300?text=ShopMini"}
+          alt={product.name}
+          loading="lazy"
+        />
         {isAllOutOfStock ? (
           <span className="badge-out">Hết hàng</span>
         ) : (
-          <span className="badge-stock">Còn {product.stock} đôi</span>
+          <span className="badge-stock">Còn {product.stock}</span>
         )}
       </Link>
 
       <div className="product-body">
         <div className="product-meta-top">
-          <span className="product-brand">{product.brand}</span>
-          <span className="product-dot">•</span>
-          <Link
-            to={`/category/${encodeURIComponent(product.category)}`}
-            className="product-category"
-          >
-            {product.category}
-          </Link>
+          <span className="product-brand">{product.brand || "ShopMini"}</span>
+          {product.category && (
+            <>
+              <span className="product-dot">•</span>
+              <Link
+                to={`/category/${encodeURIComponent(product.category)}`}
+                className="product-category"
+              >
+                {product.category}
+              </Link>
+            </>
+          )}
         </div>
 
         <h3 className="product-title" title={product.name}>
@@ -96,13 +113,13 @@ export default function ProductCard({
           </Link>
         </h3>
 
-        {product.sizes.length > 0 && (
+        {sizes.length > 0 && (
           <div className="size-selector">
             <span className="size-label">Size:</span>
             <div className="size-list">
-              {product.sizes.map((size) => {
+              {sizes.map((size) => {
                 const sizeQty = sizeStockMap[size] ?? 0;
-                const sizeOut = sizeQty <= 0;
+                const sizeOut = hasSizeMap ? sizeQty <= 0 : false;
                 return (
                   <button
                     key={size}
@@ -143,7 +160,9 @@ export default function ProductCard({
                 ? "Hết hàng"
                 : isSelectedSizeOut
                 ? `Hết size ${selectedSize}`
-                : `+ Thêm size ${selectedSize}`}
+                : sizes.length > 0
+                ? `+ Thêm size ${selectedSize}`
+                : "+ Thêm vào giỏ"}
             </button>
           </div>
         </div>

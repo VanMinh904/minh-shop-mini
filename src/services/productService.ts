@@ -1,24 +1,43 @@
+import { api } from "./api";
 import type { Product } from "../data/products";
+import type { Category, ProductPage, ProductQuery } from "../types/api";
 
-const DATA_URL = "/data/products.json";
-
-export async function getProducts(): Promise<Product[]> {
-  const res = await fetch(DATA_URL);
-  if (!res.ok) {
-    throw new Error(`Không tải được danh sách sản phẩm (mã lỗi ${res.status})`);
+function cleanParams(query: Record<string, unknown> = {}): Record<string, unknown> {
+  const params: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== "") {
+      params[key] = value;
+    }
   }
-  return res.json();
+  return params;
 }
 
-export async function getProductById(id: number): Promise<Product | undefined> {
-  const products = await getProducts();
-  return products.find((p) => p.id === id);
+export async function getProducts(query: ProductQuery = {}): Promise<ProductPage> {
+  const res = await api.get<ProductPage>("/products", {
+    params: cleanParams(query as Record<string, unknown>),
+  });
+  return res.data;
+}
+
+export async function getProductById(id: number): Promise<Product> {
+  const res = await api.get<Product>(`/products/${id}`);
+  return res.data;
+}
+
+export async function getCategories(): Promise<Category[]> {
+  const res = await api.get<Category[]>("/categories");
+  return res.data;
 }
 
 export async function getProductsByCategory(
-  categoryName: string
-): Promise<Product[]> {
-  const products = await getProducts();
-  const normalized = categoryName.trim().toLowerCase();
-  return products.filter((p) => p.category.toLowerCase() === normalized);
+  categoryId: number | string,
+  query: Omit<ProductQuery, "categoryId"> = {}
+): Promise<ProductPage> {
+  const numericId = Number(categoryId);
+  return getProducts({
+    ...query,
+    ...(Number.isFinite(numericId) && numericId > 0
+      ? { categoryId: numericId }
+      : { category: String(categoryId) }),
+  });
 }

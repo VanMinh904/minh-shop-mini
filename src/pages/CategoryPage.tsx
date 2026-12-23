@@ -4,6 +4,27 @@ import type { Product } from "../data/products";
 import { getProductsByCategory } from "../services/productService";
 import ProductList from "../components/ProductList";
 
+type PaginatedProductsPayload = {
+  items?: unknown;
+  data?: unknown;
+};
+
+function extractProducts(payload: unknown): Product[] {
+  if (Array.isArray(payload)) {
+    return payload as Product[];
+  }
+  if (payload && typeof payload === "object") {
+    const obj = payload as PaginatedProductsPayload;
+    if (Array.isArray(obj.items)) {
+      return obj.items as Product[];
+    }
+    if (Array.isArray(obj.data)) {
+      return obj.data as Product[];
+    }
+  }
+  return [];
+}
+
 export default function CategoryPage() {
   const { name } = useParams<{ name: string }>();
   const decodedName = name ? decodeURIComponent(name).trim() : "";
@@ -25,16 +46,16 @@ export default function CategoryPage() {
 
     getProductsByCategory(decodedName)
       .then((data) => {
-        if (active) setItems(data);
+        if (!active) return;
+        setItems(extractProducts(data));
       })
       .catch((err: unknown) => {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Không tải được danh sách theo danh mục."
-          );
-        }
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Không tải được danh sách theo danh mục."
+        );
       })
       .finally(() => {
         if (active) setLoading(false);

@@ -1,13 +1,36 @@
-// Chạy: node playground/test-cart.ts
+// Chạy: npx tsx playground/test-cart.ts (hoặc node --experimental-strip-types playground/test-cart.ts)
+
+// Polyfill đơn giản cho localStorage khi chạy trên Node CLI
+if (typeof globalThis.localStorage === "undefined") {
+  const store = new Map<string, string>();
+  globalThis.localStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+  };
+}
+
 import { products } from "../src/data/products.ts";
 import {
   addToCart,
-  updateQuantity,
+  clearCart,
+  updateCartQuantity,
   removeFromCart,
-  countItems,
-  calcTotal,
+  getCartCount,
+  getCartTotal,
+  type CartItem,
 } from "../src/utils/cart.ts";
-import type { CartItem } from "../src/utils/cart.ts";
 import { formatPrice } from "../src/utils/format.ts";
 import {
   filterProducts,
@@ -16,24 +39,45 @@ import {
   groupByCategory,
 } from "../src/utils/product.ts";
 
+clearCart();
+
 const firstShoe = products[0];
 const fourthShoe = products[3] ?? products[0];
 const defaultSize = firstShoe.sizes?.[0] ?? 40;
 const fourthSize = fourthShoe.sizes?.[0] ?? 41;
 
-let cart: CartItem[] = [];
-cart = addToCart(cart, firstShoe, defaultSize);       // Đôi 1 x1
-cart = addToCart(cart, firstShoe, defaultSize, 2);    // Đôi 1 x3
-cart = addToCart(cart, fourthShoe, fourthSize);       // Đôi 4 x1
+const toCartPayload = (
+  product: (typeof products)[number],
+  size: number | string
+): Omit<CartItem, "quantity"> => {
+  const anyProd = product as typeof product & {
+    image_url?: string;
+    imageUrl?: string;
+  };
+  return {
+    productId: Number(product.id),
+    name: `${product.name} (Size ${size})`,
+    price: Number(product.price),
+    stock: Number(product.stock ?? 99),
+    imageUrl: anyProd.image_url ?? anyProd.imageUrl ?? product.image,
+  };
+};
 
-console.log("Số đôi trong giỏ:", countItems(cart));
-console.log("Tổng tiền giỏ hàng:", formatPrice(calcTotal(cart)));
+// Đôi 1: thêm 1 rồi thêm tiếp 2 -> tổng 3
+addToCart(toCartPayload(firstShoe, defaultSize), 1);
+let cart: CartItem[] = addToCart(toCartPayload(firstShoe, defaultSize), 2);
+// Đôi 4: thêm 1
+cart = addToCart(toCartPayload(fourthShoe, fourthSize), 1);
 
-cart = updateQuantity(cart, firstShoe.id, defaultSize, 1);
-cart = removeFromCart(cart, fourthShoe.id, fourthSize);
+console.log("Số đôi trong giỏ:", getCartCount(cart));
+console.log("Tổng tiền giỏ hàng:", formatPrice(getCartTotal(cart)));
+
+cart = updateCartQuantity(Number(firstShoe.id), 1);
+cart = removeFromCart(Number(fourthShoe.id));
+
 console.log(
   "Giỏ sau cập nhật & xóa:",
-  cart.map((i) => `${i.product.name} (Size ${i.size}) x${i.quantity}`)
+  cart.map((i) => `${i.name} x${i.quantity}`)
 );
 
 console.log("Danh mục giày:", getCategories(products));

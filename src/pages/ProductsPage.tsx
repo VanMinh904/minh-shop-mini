@@ -1,20 +1,53 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import type { Product } from "../data/products";
 import { getProductSizeStockMap } from "../data/products";
-import { getProducts } from "../services/productService";
+import { getCategories, getProducts } from "../services/productService";
+import type { Category } from "../types/api";
 import { formatPrice } from "../utils/format";
 import { useCart } from "../hooks/useCart";
 
 type SortOption = "default" | "price-asc" | "price-desc" | "name-asc";
 
 const PAGE_SIZE = 15;
+const FALLBACK_IMAGE = "/assets/hero.png";
+
+function extractProductArray(data: unknown): Product[] {
+  if (Array.isArray(data)) return data as Product[];
+  if (data && typeof data === "object" && "items" in data) {
+    const items = (data as { items?: unknown }).items;
+    if (Array.isArray(items)) return items as Product[];
+  }
+  return [];
+}
+
+function resolveAssetUrl(raw?: string | null): string {
+  if (!raw || !raw.trim()) return FALLBACK_IMAGE;
+  const trimmed = raw.trim();
+  if (/^(https?:\/\/|data:)/i.test(trimmed)) return trimmed;
+  const normalized = trimmed.startsWith("/")
+    ? trimmed
+    : `/assets/${trimmed.replace(/^assets\//i, "")}`;
+  return encodeURI(normalized);
+}
+
+function getSafeSizes(product: Product): number[] {
+  return Array.isArray(product.sizes) ? product.sizes : [];
+}
 
 export default function ProductsPage() {
   const { category } = useParams<{ category?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { add } = useCart();
 
+  // Đọc page và categoryId trực tiếp từ URL query string
+  const urlPage = Math.max(1, Number(searchParams.get("page")) || 1);
+  const rawCategoryId = searchParams.get("categoryId");
+  const urlCategoryId =
+    rawCategoryId && Number(rawCategoryId) > 0 ? Number(rawCategoryId) : null;
+
   const [products, setProducts] = useState<Product[]>([]);
+  const [categoriesApi, setCategoriesApi] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,20 +58,71 @@ export default function ProductsPage() {
   const [selectedBrand, setSelectedBrand] = useState<string>("Tất cả");
   const [sortBy, setSortBy] = useState<SortOption>("default");
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
 
-  // Lưu size đang chọn theo từng product.id
   const [selectedSizes, setSelectedSizes] = useState<Record<number, number>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Hàm cập nhật URL query params (xóa param rỗng/mặc định cho link gọn đẹp)
+  const updateUrlParams = (updates: {
+    page?: number | null;
+    categoryId?: number | null;
+  }) => {
+    const next = new URLSearchParams(searchParams);
+
+    if (updates.page !== undefined) {
+      if (!updates.page || updates.page <= 1) {
+        next.delete("page");
+      } else {
+        next.set("page", String(updates.page));
+      }
+    }
+
+    if (updates.categoryId !== undefined) {
+      if (!updates.categoryId || updates.categoryId <= 0) {
+        next.delete("categoryId");
+      } else {
+        next.set("categoryId", String(updates.categoryId));
+      }
+    }
+
+    setSearchParams(next, { replace: false });
+  };
+
+  // Đồng bộ param route /category/:category nếu có
   useEffect(() => {
     if (category) {
       setSelectedCategory(decodeURIComponent(category));
-    } else {
+    } else if (!urlCategoryId) {
       setSelectedCategory("Tất cả");
     }
-  }, [category]);
+  }, [category, urlCategoryId]);
 
+  // Tải danh sách categories để map categoryId <-> tên danh mục
+  useEffect(() => {
+    let active = true;
+    getCategories()
+      .then((cats) => {
+        if (!active || !Array.isArray(cats)) return;
+        setCategoriesApi(cats);
+      })
+      .catch(() => {
+        // Fallback sang danh mục trích xuất từ products nếu /categories chưa có hoặc lỗi
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Khi có categoryId trên URL và đã có danh sách categories từ API -> đồng bộ tên danh mục
+  useEffect(() => {
+    if (!urlCategoryId || categoriesApi.length === 0) return;
+    const matched = categoriesApi.find((c) => Number(c.id) === urlCategoryId);
+    if (matched?.name) {
+      setSelectedCategory(matched.name);
+    }
+  }, [urlCategoryId, categoriesApi]);
+
+  // Gọi API sản phẩm
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -47,14 +131,15 @@ export default function ProductsPage() {
     getProducts()
       .then((data) => {
         if (!active) return;
-        setProducts(data);
+        const list = extractProductArray(data);
+        setProducts(list);
 
-        // Khởi tạo size mặc định cho từng sản phẩm
         const initialSizes: Record<number, number> = {};
-        data.forEach((p) => {
-          const stockMap = getProductSizeStockMap(p);
+        list.forEach((p) => {
+          const sizes = getSafeSizes(p);
+          const stockMap = getProductSizeStockMap({ ...p, sizes });
           const availableSize =
-            p.sizes.find((s) => (stockMap[s] ?? 0) > 0) ?? p.sizes[0];
+            sizes.find((s) => (stockMap[s] ?? 0) > 0) ?? sizes[0];
           if (availableSize !== undefined) {
             initialSizes[p.id] = availableSize;
           }
@@ -76,23 +161,21 @@ export default function ProductsPage() {
     };
   }, []);
 
-  // Về lại trang 1 khi thay đổi điều kiện lọc hoặc sắp xếp
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [keyword, selectedCategory, selectedBrand, sortBy, inStockOnly]);
-
   const categories = useMemo(() => {
     const set = new Set<string>(["Tất cả"]);
+    categoriesApi.forEach((c) => {
+      if (c.name) set.add(String(c.name));
+    });
     products.forEach((p) => {
-      if (p.category) set.add(p.category);
+      if (p.category) set.add(String(p.category));
     });
     return Array.from(set);
-  }, [products]);
+  }, [categoriesApi, products]);
 
   const brands = useMemo(() => {
     const set = new Set<string>(["Tất cả"]);
     products.forEach((p) => {
-      if (p.brand) set.add(p.brand);
+      if (p.brand) set.add(String(p.brand));
     });
     return Array.from(set);
   }, [products]);
@@ -101,45 +184,75 @@ export default function ProductsPage() {
     const q = keyword.trim().toLowerCase();
 
     const list = products.filter((p) => {
-      const matchCategory =
+      const pCategoryId = Number(
+        (p as { categoryId?: number; category_id?: number }).categoryId ??
+          (p as { categoryId?: number; category_id?: number }).category_id ??
+          0
+      );
+      const cat = String(p.category ?? "");
+      const brand = String(p.brand ?? "");
+      const name = String(p.name ?? "");
+      const desc = String(p.description ?? "");
+      const stock = Number(p.stock ?? 0);
+
+      const matchCategoryId = !urlCategoryId || pCategoryId === urlCategoryId;
+      const matchCategoryName =
         selectedCategory === "Tất cả" ||
-        p.category.toLowerCase() === selectedCategory.toLowerCase();
+        cat.toLowerCase() === selectedCategory.toLowerCase() ||
+        Boolean(urlCategoryId && pCategoryId === urlCategoryId);
 
       const matchBrand =
         selectedBrand === "Tất cả" ||
-        p.brand.toLowerCase() === selectedBrand.toLowerCase();
+        brand.toLowerCase() === selectedBrand.toLowerCase();
 
       const matchKeyword =
         !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        (p.description ?? "").toLowerCase().includes(q);
+        name.toLowerCase().includes(q) ||
+        brand.toLowerCase().includes(q) ||
+        cat.toLowerCase().includes(q) ||
+        desc.toLowerCase().includes(q);
 
-      const matchStock = !inStockOnly || p.stock > 0;
+      const matchStock = !inStockOnly || stock > 0;
 
-      return matchCategory && matchBrand && matchKeyword && matchStock;
+      return (
+        matchCategoryId &&
+        matchCategoryName &&
+        matchBrand &&
+        matchKeyword &&
+        matchStock
+      );
     });
 
     if (sortBy === "price-asc") {
-      return [...list].sort((a, b) => a.price - b.price);
+      return [...list].sort((a, b) => Number(a.price ?? 0) - Number(b.price ?? 0));
     }
     if (sortBy === "price-desc") {
-      return [...list].sort((a, b) => b.price - a.price);
+      return [...list].sort((a, b) => Number(b.price ?? 0) - Number(a.price ?? 0));
     }
     if (sortBy === "name-asc") {
-      return [...list].sort((a, b) => a.name.localeCompare(b.name, "vi"));
+      return [...list].sort((a, b) =>
+        String(a.name ?? "").localeCompare(String(b.name ?? ""), "vi")
+      );
     }
     return list;
-  }, [products, keyword, selectedCategory, selectedBrand, sortBy, inStockOnly]);
+  }, [
+    products,
+    keyword,
+    selectedCategory,
+    urlCategoryId,
+    selectedBrand,
+    sortBy,
+    inStockOnly,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(1, urlPage), totalPages);
 
   useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
+    if (!loading && urlPage > totalPages && totalPages >= 1) {
+      updateUrlParams({ page: totalPages });
     }
-  }, [currentPage, totalPages]);
+  }, [loading, urlPage, totalPages]);
 
   const paginatedProducts = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE;
@@ -155,17 +268,11 @@ export default function ProductsPage() {
     const left = Math.max(2, currentPage - 1);
     const right = Math.min(totalPages - 1, currentPage + 1);
 
-    if (left > 2) {
-      items.push("dots");
-    }
-
+    if (left > 2) items.push("dots");
     for (let page = left; page <= right; page++) {
       items.push(page);
     }
-
-    if (right < totalPages - 1) {
-      items.push("dots");
-    }
+    if (right < totalPages - 1) items.push("dots");
 
     items.push(totalPages);
     return items;
@@ -173,8 +280,23 @@ export default function ProductsPage() {
 
   const goToPage = (page: number) => {
     const safePage = Math.min(Math.max(1, page), totalPages);
-    setCurrentPage(safePage);
+    updateUrlParams({ page: safePage });
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleSelectCategory = (catName: string) => {
+    setSelectedCategory(catName);
+    if (catName === "Tất cả") {
+      updateUrlParams({ categoryId: null, page: 1 });
+      return;
+    }
+    const found = categoriesApi.find(
+      (c) => String(c.name ?? "").toLowerCase() === catName.toLowerCase()
+    );
+    updateUrlParams({
+      categoryId: found ? Number(found.id) : null,
+      page: 1,
+    });
   };
 
   const showToast = (msg: string) => {
@@ -189,22 +311,29 @@ export default function ProductsPage() {
   };
 
   const handleAddToCart = (product: Product) => {
-    const stockMap = getProductSizeStockMap(product);
+    const sizes = getSafeSizes(product);
+    const stockMap = getProductSizeStockMap({ ...product, sizes });
+    const stock = Number(product.stock ?? 0);
+
     const chosenSize =
       selectedSizes[product.id] ??
-      product.sizes.find((s) => (stockMap[s] ?? 0) > 0) ??
-      product.sizes[0];
+      sizes.find((s) => (stockMap[s] ?? 0) > 0) ??
+      sizes[0];
 
-    const sizeQty =
-      chosenSize !== undefined ? (stockMap[chosenSize] ?? 0) : product.stock;
-    if (product.stock <= 0 || sizeQty <= 0) return;
+    const hasSizeStock = sizes.length > 0 && chosenSize !== undefined;
+    const sizeQty = hasSizeStock ? (stockMap[chosenSize] ?? 0) : stock;
+    if (stock <= 0 || sizeQty <= 0) return;
 
     (add as (item: Product, qty: number, size?: number) => void)(
       product,
       1,
       chosenSize
     );
-    showToast(`Đã thêm "${product.name}" (Size ${chosenSize}) vào giỏ hàng`);
+    showToast(
+      chosenSize !== undefined
+        ? `Đã thêm "${product.name}" (Size ${chosenSize}) vào giỏ hàng`
+        : `Đã thêm "${product.name}" vào giỏ hàng`
+    );
   };
 
   const handleReset = () => {
@@ -213,7 +342,7 @@ export default function ProductsPage() {
     setSelectedBrand("Tất cả");
     setSortBy("default");
     setInStockOnly(false);
-    setCurrentPage(1);
+    setSearchParams({}, { replace: false });
   };
 
   return (
@@ -231,18 +360,23 @@ export default function ProductsPage() {
         </div>
       </div>
 
-      {/* Thanh tìm kiếm & lọc */}
       <div className="search-bar">
         <input
           type="text"
           placeholder="Tìm theo tên giày, thương hiệu, danh mục..."
           value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
+          onChange={(e) => {
+            setKeyword(e.target.value);
+            updateUrlParams({ page: 1 });
+          }}
         />
 
         <select
           value={selectedBrand}
-          onChange={(e) => setSelectedBrand(e.target.value)}
+          onChange={(e) => {
+            setSelectedBrand(e.target.value);
+            updateUrlParams({ page: 1 });
+          }}
           aria-label="Lọc theo thương hiệu"
         >
           {brands.map((b) => (
@@ -254,7 +388,10 @@ export default function ProductsPage() {
 
         <select
           value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as SortOption)}
+          onChange={(e) => {
+            setSortBy(e.target.value as SortOption);
+            updateUrlParams({ page: 1 });
+          }}
           aria-label="Sắp xếp sản phẩm"
         >
           <option value="default">Sắp xếp: Mặc định</option>
@@ -268,7 +405,10 @@ export default function ProductsPage() {
             type="checkbox"
             className="stock-checkbox"
             checked={inStockOnly}
-            onChange={(e) => setInStockOnly(e.target.checked)}
+            onChange={(e) => {
+              setInStockOnly(e.target.checked);
+              updateUrlParams({ page: 1 });
+            }}
           />
           <span>Chỉ hiện còn hàng</span>
         </label>
@@ -278,7 +418,6 @@ export default function ProductsPage() {
         </button>
       </div>
 
-      {/* Bộ lọc nhanh theo danh mục */}
       <div className="category-list">
         {categories.map((cat) => (
           <button
@@ -287,7 +426,7 @@ export default function ProductsPage() {
             className={`category-btn ${
               selectedCategory.toLowerCase() === cat.toLowerCase() ? "active" : ""
             }`}
-            onClick={() => setSelectedCategory(cat)}
+            onClick={() => handleSelectCategory(cat)}
           >
             {cat}
           </button>
@@ -295,7 +434,6 @@ export default function ProductsPage() {
       </div>
 
       {loading && <p className="status">Đang tải danh sách sản phẩm...</p>}
-
       {!loading && error && <p className="status">{error}</p>}
 
       {!loading && !error && filteredProducts.length === 0 && (
@@ -316,52 +454,78 @@ export default function ProductsPage() {
         <>
           <div className="product-grid">
             {paginatedProducts.map((product) => {
-              const stockMap = getProductSizeStockMap(product);
+              const sizes = getSafeSizes(product);
+              const stockMap = getProductSizeStockMap({ ...product, sizes });
+              const stock = Number(product.stock ?? 0);
+
               const activeSize =
                 selectedSizes[product.id] ??
-                product.sizes.find((s) => (stockMap[s] ?? 0) > 0) ??
-                product.sizes[0];
-              const activeSizeStock =
-                activeSize !== undefined ? (stockMap[activeSize] ?? 0) : product.stock;
-              const isSoldOut = product.stock <= 0 || activeSizeStock <= 0;
+                sizes.find((s) => (stockMap[s] ?? 0) > 0) ??
+                sizes[0];
+              const hasSizeStock = sizes.length > 0 && activeSize !== undefined;
+              const activeSizeStock = hasSizeStock
+                ? (stockMap[activeSize] ?? stock)
+                : stock;
+              const isSoldOut = stock <= 0 || (hasSizeStock && activeSizeStock <= 0);
+
+              const rawImg =
+                (product as { image_url?: string; imageUrl?: string; image?: string })
+                  .image_url ??
+                (product as { image_url?: string; imageUrl?: string; image?: string })
+                  .imageUrl ??
+                product.image;
 
               return (
                 <article
                   key={product.id}
-                  className={`product-card ${product.stock <= 0 ? "is-sold-out" : ""}`}
+                  className={`product-card ${stock <= 0 ? "is-sold-out" : ""}`}
                 >
                   <div className="product-img-wrap">
-                    {product.stock <= 0 ? (
+                    {stock <= 0 ? (
                       <span className="badge-out">Hết hàng</span>
-                    ) : (
+                    ) : hasSizeStock ? (
                       <span className="badge-stock">
                         Size {activeSize}: còn {activeSizeStock}
                       </span>
+                    ) : (
+                      <span className="badge-stock">Còn {stock}</span>
                     )}
                     <img
-                      src={product.image}
+                      src={resolveAssetUrl(rawImg)}
                       alt={product.name}
                       loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = FALLBACK_IMAGE;
+                      }}
                     />
                   </div>
 
                   <div className="product-body">
                     <div className="product-meta-top">
-                      <span className="product-brand">{product.brand}</span>
-                      <span>•</span>
-                      <span className="product-category">{product.category}</span>
+                      <span className="product-brand">
+                        {product.brand || "ShopMini"}
+                      </span>
+                      {product.category && (
+                        <>
+                          <span>•</span>
+                          <span className="product-category">
+                            {product.category}
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     <h3 className="product-title" title={product.name}>
                       <Link to={`/products/${product.id}`}>{product.name}</Link>
                     </h3>
 
-                    {product.sizes.length > 0 && (
+                    {sizes.length > 0 && (
                       <div className="size-picker">
                         <span className="size-label">Size:</span>
                         <div className="size-list">
-                          {product.sizes.map((size) => {
-                            const qtyBySize = stockMap[size] ?? 0;
+                          {sizes.map((size) => {
+                            const qtyBySize = stockMap[size] ?? stock;
                             return (
                               <button
                                 key={size}
@@ -371,11 +535,6 @@ export default function ProductsPage() {
                                 className={`size-btn ${
                                   activeSize === size ? "active" : ""
                                 }`}
-                                title={
-                                  qtyBySize > 0
-                                    ? `Size ${size} (còn ${qtyBySize})`
-                                    : `Size ${size} (hết hàng)`
-                                }
                               >
                                 {size}
                               </button>
@@ -386,9 +545,14 @@ export default function ProductsPage() {
                     )}
 
                     <div className="product-footer">
-                      <div className="product-price">{formatPrice(product.price)}</div>
+                      <div className="product-price">
+                        {formatPrice(Number(product.price ?? 0))}
+                      </div>
                       <div className="card-btn-group">
-                        <Link to={`/products/${product.id}`} className="btn detail-btn">
+                        <Link
+                          to={`/products/${product.id}`}
+                          className="btn detail-btn"
+                        >
                           Chi tiết
                         </Link>
                         <button
@@ -397,9 +561,9 @@ export default function ProductsPage() {
                           disabled={isSoldOut}
                           onClick={() => handleAddToCart(product)}
                         >
-                          {product.stock <= 0
+                          {stock <= 0
                             ? "Hết hàng"
-                            : activeSizeStock <= 0
+                            : hasSizeStock && activeSizeStock <= 0
                             ? "Size hết"
                             : "Thêm vào giỏ"}
                         </button>

@@ -9,6 +9,7 @@ export type Product = {
   stock: number;
   sizeStock?: Record<number, number>;
   description?: string;
+  categoryId?: number;
 };
 
 export function getProductSizeStockMap(product: Product): Record<number, number> {
